@@ -1,7 +1,7 @@
 import { THINKING_EFFORTS, type Api, type Effort, type Model, type ThinkingConfig } from "@oh-my-pi/pi-ai";
 import type { ProviderModelConfig } from "@oh-my-pi/pi-coding-agent";
 import type { CatalogMetadataSnapshot } from "./catalog-sources.ts";
-import { inspectSellerPrice, type PriceInspection, type ScalarCosts, type SellerPricing } from "./pricing.ts";
+import { inspectModelPrice, type PriceInspection, type ScalarCosts, type SellerPricing } from "./pricing.ts";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -487,7 +487,7 @@ export function projectCatalog(payload: unknown, options: CatalogOptions = {}): 
 			continue;
 		}
 
-		const inspection = inspectSellerPrice(raw, options.pricing, options.pricingCurrent === true, options.now);
+		const inspection = inspectModelPrice(raw, options.pricing, options.pricingCurrent === true, options.now);
 		pricing.set(id, inspection);
 		counts[inspection.state]++;
 		models.push(providerModel(

@@ -164,7 +164,7 @@ You only need a few plugin commands for routine work. Enter these **inside OMP**
 | Connect or change setup options | `/omniroute setup` |
 | Check the current connection and model information | `/omniroute` |
 | Refresh models after changes in OmniRoute | `/omniroute refresh` |
-| Inspect optional configured pricing information | `/omniroute-pricing` |
+| Inspect catalog pricing | `/omniroute-pricing [model-id]` |
 
 The earlier `/cruxomni`, `/cruxomni-admin`, and `/cruxomni-pricing` names remain supported aliases. You do not need to rename saved credentials or start over.
 
@@ -176,7 +176,7 @@ Enable optional catalogs to add available model details to the models your gatew
 
 ### Pricing with the gaps left visible
 
-An optional source-backed pricing view can show information from a configured pricing file. Missing prices remain unknown, not “free.” This is not a promise of live billing, a spending limit, or an automatically cheaper route.
+The plugin reads per-token prices from your gateway's model list using your existing runtime key. A configured local pricing file still takes precedence where it has an exact model match. Use `/omniroute-pricing` to distinguish unknown prices from explicit zero and see combo first-target estimates, which are excluded from OMP totals.
 
 ### Selected administration from inside OMP
 

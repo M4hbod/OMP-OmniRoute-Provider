@@ -117,3 +117,32 @@ test("specialty kinds and unknown kinds are not relabeled as chat models", () =>
   expect(projection.diagnostics).toContainEqual({ code: "specialty_only_route", modelId: "image-generator" });
   expect(projection.diagnostics).toContainEqual({ code: "unsupported_model_kind", modelId: "unknown-kind" });
 });
+
+test("gateway rates reach OMP in dollars per million tokens without external credentials", () => {
+  const projection = projectCatalog({ data: [
+    { id: "priced", pricing: { prompt: "0.0000025", completion: "0.00001", input_cache_read: "0.00000029", input_cache_write: "0.00000125", input: 2.5 } },
+    { id: "free", pricing: { prompt: "0", completion: "0" } },
+    { id: "credits", pricing: { input: 2.5, output: 10 } },
+    { id: "partial", pricing: { prompt: "0.000002", completion: "-48", input_cache_read: "1".repeat(309) } },
+    { id: "unpriced" },
+  ] });
+  expect(projection.models[0]?.cost).toEqual({ input: 2.5, output: 10, cacheRead: 0.29, cacheWrite: 1.25 });
+  expect(projection.pricing.get("free")?.fields).toEqual({ input: "known", output: "known", cacheRead: "unknown", cacheWrite: "unknown" });
+  expect(projection.pricing.get("credits")?.fields.input).toBe("unknown");
+  expect(projection.pricing.get("unpriced")?.fields.input).toBe("unknown");
+  expect(projection.pricing.get("partial")?.fields).toEqual({ input: "known", output: "unknown", cacheRead: "unknown", cacheWrite: "unknown" });
+  expect(projection.models[3]?.cost).toEqual({ input: 2, output: 0, cacheRead: 0, cacheWrite: 0 });
+});
+
+test("combo and tiered prices are estimates rather than fixed OMP costs", () => {
+  const pricing = { prompt: "0.000002", completion: "0.000008" };
+  const projection = projectCatalog({ data: [
+    { id: "combo", owned_by: "combo", pricing },
+    { id: "tiered", pricing: { ...pricing, long_context: { input: 3 } } },
+  ] });
+  for (const model of projection.models) {
+    expect(model.cost).toEqual({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
+    expect(projection.pricing.get(model.id)?.estimate).toEqual({ input: 2, output: 8, cacheRead: 0, cacheWrite: 0 });
+  }
+  expect(projection.counts.conditional).toBe(2);
+});

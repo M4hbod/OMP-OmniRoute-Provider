@@ -40,6 +40,8 @@ export interface SellerPricing {
 export interface PriceInspection {
 	state: PriceState;
 	cost: ScalarCosts;
+	source?: "omniroute_catalog" | "seller_file";
+	estimate?: ScalarCosts;
 	fields: Record<keyof ScalarCosts, PriceState>;
 	seller?: string;
 	product?: string;
@@ -52,7 +54,8 @@ const LIMIT = 8 * 1024 * 1024;
 const HASH = /^[a-f0-9]{64}$/;
 const DECIMAL = /^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/;
 const METERS: Record<keyof ScalarCosts, string> = { input: "input", output: "output", cacheRead: "cache_read", cacheWrite: "cache_write" };
-export const PRICING_WARNING = "OMP numeric totals omit unknown or conditional prices; use model_pricing estimate for source-backed scenarios.";
+const CATALOG_METERS = { input: "prompt", output: "completion", cacheRead: "input_cache_read", cacheWrite: "input_cache_write" } satisfies Record<keyof ScalarCosts, string>;
+export const PRICING_WARNING = "USD per 1M tokens; unknown, stale, and estimate-only rates are not charged in OMP's totals. Catalog prices are not invoices.";
 
 function record(value: unknown): value is JsonRecord {
 	return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -150,6 +153,35 @@ export async function readSellerPricing(path: string, now = Date.now()): Promise
 	return view;
 }
 
+export function inspectModelPrice(row: JsonRecord, view: SellerPricing | undefined, fileCurrent: boolean, now?: number): PriceInspection {
+	const seller = inspectSellerPrice(row, view, fileCurrent, now);
+	const pricing = row.pricing;
+	if (seller.rates.length || !record(pricing)) return seller;
+	const rates: ScalarCosts = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+	const fields = seller.fields;
+	let found = false;
+	for (const field of Object.keys(CATALOG_METERS) as (keyof ScalarCosts)[]) {
+		const raw = pricing[CATALOG_METERS[field]];
+		// Numeric-only catalog rows can be credit-metered, not per-token USD.
+		if (typeof raw !== "string" || !DECIMAL.test(raw)) continue;
+		const amount = Number(`${raw}e6`);
+		if (!Number.isFinite(amount)) continue;
+		fields[field] = "known";
+		rates[field] = amount;
+		found = true;
+	}
+	if (!found) return seller;
+	const combo = row.owned_by === "combo" || row.type === "combo" || row.is_combo === true;
+	const tiered = record(pricing.long_context) && Object.keys(pricing.long_context).length !== 0;
+	if (combo || tiered) {
+		for (const field of Object.keys(fields) as (keyof ScalarCosts)[]) if (fields[field] === "known") fields[field] = "conditional";
+		return { ...seller, state: "conditional", source: "omniroute_catalog", estimate: rates,
+			reasons: [combo ? "first_combo_target_only" : "base_context_tier_only"] };
+	}
+	return { ...seller, state: fields.input === "known" && fields.output === "known" ? "known" : "unknown",
+		source: "omniroute_catalog", cost: rates, reasons: Object.values(fields).includes("unknown") ? ["catalog_rate_missing"] : [] };
+}
+
 export function inspectSellerPrice(row: JsonRecord, view: SellerPricing | undefined, fileCurrent: boolean, now = Date.now()): PriceInspection {
 	const result: PriceInspection = { state: "unknown", cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, fields: { input: "unknown", output: "unknown", cacheRead: "unknown", cacheWrite: "unknown" }, reasons: [], sourceUrls: [], rates: [] };
 	const owner = typeof row.owned_by === "string" ? row.owned_by : "";
@@ -170,6 +202,7 @@ export function inspectSellerPrice(row: JsonRecord, view: SellerPricing | undefi
 	if (!rows) { result.reasons.push("exact_native_price_unavailable"); return result; }
 	result.nativeId = native;
 	result.rates = rows;
+	result.source = "seller_file";
 	result.sourceUrls = [...new Set(rows.map(rate => view.sources.get(rate.source_id)!.source_url))];
 	if (!fileCurrent) { result.reasons.push("pricing_file_failure_retained_view_for_inspection_only"); return result; }
 	for (const [field, meter] of Object.entries(METERS) as [keyof ScalarCosts, string][]) {

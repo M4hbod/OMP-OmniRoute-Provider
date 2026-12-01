@@ -87,7 +87,7 @@ The wizard has independent sections:
    offers **This session only** or **Remember in OMP credential store**, then
    explicitly enables the verified administration boundary for the exact active
    endpoint.
-5. **Pricing (optional)** selects a local source-backed JSON projection.
+5. **Pricing (optional)** selects a local pricing file. Gateway pricing needs no setup.
 6. **Summary** reports state without revealing secrets.
 
 Save and activation are transactional. A cancelled section does not discard
@@ -199,7 +199,15 @@ server's `openrouter/` qualification is applied when matching its live ID.
 Missing limits use conservative defaults with diagnostics. Unknown tool support
 is omitted with a warning because OMP may infer a host default; it is not a
 verified capability. Specialty-only models remain diagnostic, not chat selections.
-External prices never replace the existing source-backed seller-pricing policy.
+Prices come from the runtime `/v1/models` response, not the optional external catalogs.
+The plugin uses explicit per-token USD rates and converts them to USD per million
+tokens for OMP. Numeric-only entries are left unknown because they can represent
+credit-metered routes. An exact match from a configured pricing file takes precedence.
+`/omniroute-pricing <model-id>` distinguishes unknown rates from explicit zero and shows
+combo first-target and context-tier base prices as estimates excluded from OMP totals.
+OMP's model picker may show excluded or unknown prices as `free` because its cost
+fields require numbers; check the pricing command before treating a route as free.
+Gateway prices stop contributing to totals if discovery falls back to a stale catalog.
 No source downloads model weights.
 
 Models.dev publishes its data under MIT terms; retained fixtures include its

@@ -11,7 +11,7 @@ import { allowsEnvironmentOptionalCredentials, type PluginConfig, loadConfig, re
 import { projectCatalog, type CatalogOptions, type CatalogProjection } from "./catalog.ts";
 import { loadCatalogMetadata, getCatalogSourceStatus, type CatalogMetadataSnapshot } from "./catalog-sources.ts";
 import { DiscoveryManager, type DiscoveryBinding, type HealthSnapshot } from "./health.ts";
-import { readSellerPricing, PRICING_WARNING, type SellerPricing } from "./pricing.ts";
+import { readSellerPricing, PRICING_WARNING } from "./pricing.ts";
 import { requestJson, TransportError } from "./transport.ts";
 import type { AdminRuntime } from "./admin/runtime.ts";
 import { createBoundInferenceStream, OMNIROUTE_GUARDED_API, parseReconnectSettings } from "./inference.ts";
@@ -121,11 +121,8 @@ export default async function registerOmniRouteProvider(pi: ExtensionAPI): Promi
 		pi.registerCommand("cruxomni", diagnosticCommand);
 		return;
 	}
-	let pricing: SellerPricing | undefined;
 	const optionalCredentials = new OptionalCredentials();
 	let metadataState = "not configured";
-	let pricingCurrent = false;
-	let latestProjection: CatalogProjection | undefined;
 	let transitionNotifications = true;
 	let reconnectSettings = parseReconnectSettings({});
 	let pendingCandidateKey: string | undefined;
@@ -243,17 +240,6 @@ export default async function registerOmniRouteProvider(pi: ExtensionAPI): Promi
 		},
 	};
 
-	const loadPricing = async (file: string | undefined): Promise<void> => {
-		pricingCurrent = false;
-		if (!file) return;
-		try {
-			pricing = await readSellerPricing(file);
-			pricingCurrent = true;
-		} catch {
-			// Keep the last parsed view for inspection, but never use it for
-			// numeric totals while the current file is unavailable.
-		}
-	};
 	const catalogStatus = (): string => {
 		const sources = config.catalogSources ?? [];
 		if (sources.length === 0) return "disabled";
@@ -365,8 +351,6 @@ export default async function registerOmniRouteProvider(pi: ExtensionAPI): Promi
 			if (pricingError) diagnostics.push({ code: "pricing_unavailable" });
 			if (metadataError) diagnostics.push({ code: metadataError });
 			if (manager.currentBinding?.generation === binding.generation && manager.currentResult?.projection === projection) {
-				if (loadedPricing) pricing = loadedPricing;
-				pricingCurrent = loadedPricing !== undefined;
 				metadataState = availability;
 			}
 			return { ...enriched, diagnostics };
@@ -512,7 +496,6 @@ export default async function registerOmniRouteProvider(pi: ExtensionAPI): Promi
 		const projection = pending || !binding ? undefined : manager.currentResult?.projection;
 		const endpoint = pending ? undefined : binding?.endpoint ?? runtimeEndpoint;
 		const generation = manager.status.generation;
-		latestProjection = projection;
 		if (projection === publishedProjection && endpoint === publishedEndpoint && generation === publishedGeneration) return;
 		publishedProjection = projection;
 		publishedEndpoint = endpoint;
@@ -597,12 +580,10 @@ export default async function registerOmniRouteProvider(pi: ExtensionAPI): Promi
 			if (environment) {
 				if (manager.setBinding(environment.endpoint, environment.credential, environment.generation)) {
 					metadataState = "not configured";
-					pricingCurrent = false;
 				}
 			} else if (pending || manager.currentBinding?.endpoint !== active?.endpoint || previousActiveGeneration !== active?.generation) {
 				manager.reset();
 				metadataState = "not configured";
-				pricingCurrent = false;
 			}
 			publishCurrent();
 			if (pending && !pendingCandidateKey && pending.status === "validated" && loaded.runtimeSource === "native" && ctx && loaded.revision !== undefined) {
@@ -695,7 +676,6 @@ export default async function registerOmniRouteProvider(pi: ExtensionAPI): Promi
 			const changed = manager.setBinding(active?.endpoint, credential, active?.generation);
 			if (changed) {
 				metadataState = "not configured";
-				pricingCurrent = false;
 			}
 			publishCurrent();
 			return { pendingValidated: false };
@@ -716,7 +696,6 @@ export default async function registerOmniRouteProvider(pi: ExtensionAPI): Promi
 					runtimeEnvironment = false;
 				}
 				metadataState = "unavailable";
-				pricingCurrent = false;
 				manager.reset();
 				await administration?.disable();
 				publishCurrent();
@@ -767,6 +746,23 @@ export default async function registerOmniRouteProvider(pi: ExtensionAPI): Promi
 			await synchronizeAdministration(await loadConfig());
 		},
 	});
+	const showPricing = (modelId: string, ctx: ContextLike): void => {
+		const projection = publishedProjection;
+		if (!modelId) {
+			const counts = projection?.counts;
+			notify(ctx, `omniroute pricing: ${counts ? `known=${counts.known}; unknown=${counts.unknown}; estimate/conditional=${counts.conditional}; stale=${counts.stale}` : "catalog unavailable"}; ${PRICING_WARNING}`);
+			return;
+		}
+		const price = projection?.pricing.get(modelId);
+		if (!price) {
+			notify(ctx, "omniroute: model_not_in_live_catalog", "warning");
+			return;
+		}
+		const values = price.estimate ?? price.cost;
+		const rates = Object.fromEntries((Object.keys(values) as (keyof typeof values)[]).map(field =>
+			[field, price.fields[field] === "known" || price.estimate && price.fields[field] === "conditional" ? values[field] : price.fields[field]]));
+		notify(ctx, `omniroute pricing ${modelId}: ${price.estimate ? "estimate" : price.state}; source=${price.source ?? "none"}; rates=${JSON.stringify(rates)}; reasons=${price.reasons.join(",")}; ${PRICING_WARNING}`);
+	};
 	const providerCommand: Parameters<ExtensionAPI["registerCommand"]>[1] = {
 		description: "Refresh or inspect OmniRoute provider state",
 		handler: async (args, ctx) => {
@@ -847,13 +843,7 @@ export default async function registerOmniRouteProvider(pi: ExtensionAPI): Promi
 				}
 			}
 			else if (command === "pricing") {
-				const file = config.pricingFile ?? process.env[PRICING_ENV]?.trim();
-				await loadPricing(file);
-				const modelId = commandParts[1];
-				const inspection = modelId ? latestProjection?.pricing.get(modelId) : undefined;
-				if (modelId && !inspection) notify(ctx, "omniroute: model_not_in_live_catalog", "warning");
-				else if (inspection) notify(ctx, `omniroute pricing ${modelId}: ${inspection.state}; fields=${JSON.stringify(inspection.fields)}; cost=${JSON.stringify(inspection.cost)}; reasons=${inspection.reasons.join(",")}; ${PRICING_WARNING}`);
-				else notify(ctx, `omniroute pricing: ${pricingCurrent ? "current file" : "unavailable"}; ${PRICING_WARNING}`);
+				showPricing(commandParts[1] ?? "", ctx);
 			} else {
 				notify(ctx, `omniroute: ${readiness()}; catalogs=${catalogStatus()}`);
 			}
@@ -862,16 +852,8 @@ export default async function registerOmniRouteProvider(pi: ExtensionAPI): Promi
 	pi.registerCommand("omniroute", providerCommand);
 	pi.registerCommand("cruxomni", providerCommand);
 	const pricingCommand: Parameters<ExtensionAPI["registerCommand"]>[1] = {
-		description: "Inspect source-backed OmniRoute pricing",
-		handler: async (args, ctx) => {
-			const file = config.pricingFile ?? process.env[PRICING_ENV]?.trim();
-			await loadPricing(file);
-			const modelId = args.trim();
-			const inspection = modelId ? latestProjection?.pricing.get(modelId) : undefined;
-			if (modelId && !inspection) notify(ctx, "omniroute: model_not_in_live_catalog", "warning");
-			else if (inspection) notify(ctx, `omniroute pricing ${modelId}: ${inspection.state}; fields=${JSON.stringify(inspection.fields)}; cost=${JSON.stringify(inspection.cost)}; reasons=${inspection.reasons.join(",")}; ${PRICING_WARNING}`);
-			else notify(ctx, `omniroute pricing: ${pricingCurrent ? "current file" : "unavailable"}; ${PRICING_WARNING}`);
-		},
+		description: "Inspect OmniRoute catalog and optional file pricing",
+		handler: async (args, ctx) => showPricing(args.trim(), ctx),
 	};
 	pi.registerCommand("omniroute-pricing", pricingCommand);
 	pi.registerCommand("cruxomni-pricing", pricingCommand);
@@ -971,7 +953,6 @@ export default async function registerOmniRouteProvider(pi: ExtensionAPI): Promi
 		unsubscribeCredentials = undefined;
 		observedAuthStorage = undefined;
 		observedNativeKey = undefined;
-		latestProjection = undefined;
 		publishedProjection = undefined;
 		publishedEndpoint = undefined;
 		publishedGeneration = -1;

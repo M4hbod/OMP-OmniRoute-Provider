@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 import { inspectSellerPrice, readSellerPricing } from "../src/pricing.ts";
+import { projectCatalog } from "../src/catalog.ts";
 
 const fixturePath = fileURLToPath(new URL("./fixtures/pricing.json", import.meta.url));
 
@@ -41,4 +42,17 @@ test("canonical ASCII checksum agrees for Unicode IDs and source locators", asyn
 	const inspection = inspectSellerPrice({ id: "kilocode/openai/模型", owned_by: "kilocode" }, value, true, now);
 	expect(inspection.cost).toEqual({ input: 2, output: 8, cacheRead: 0, cacheWrite: 0 });
 	expect(inspection.nativeId).toBe("openai/模型");
+});
+
+test("an exact local row overrides the gateway without disabling other gateway prices", async () => {
+	const now = Date.parse("2026-09-20T12:40:01Z");
+	const pricing = await readSellerPricing(fixturePath, now);
+	const gateway = { prompt: "0.000001", completion: "0.000004" };
+	const projection = projectCatalog({ data: [
+		{ id: "openai/gpt-5-mini", owned_by: "openai", pricing: gateway },
+		{ id: "openai/another-model", owned_by: "openai", pricing: gateway },
+	] }, { pricing, pricingCurrent: true, now });
+	expect(projection.models.map(model => model.cost.input)).toEqual([2.5, 1]);
+	expect(projection.pricing.get("openai/gpt-5-mini")?.source).toBe("seller_file");
+	expect(projection.pricing.get("openai/another-model")?.source).toBe("omniroute_catalog");
 });

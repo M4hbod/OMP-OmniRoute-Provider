@@ -54,10 +54,24 @@ function classify(error: unknown): ClassifiedError {
 	return { state: "degraded", code };
 }
 function staleProjection(projection: CatalogProjection): CatalogProjection {
-	const models = projection.models.map(model =>
-		model.name.endsWith(" (stale)") ? model : { ...model, name: `${model.name} (stale)` },
-	);
-	return { ...projection, models };
+	const pricing = new Map(projection.pricing);
+	const counts = { ...projection.counts };
+	const models = projection.models.map(model => {
+		const name = model.name.endsWith(" (stale)") ? model.name : `${model.name} (stale)`;
+		const price = pricing.get(model.id);
+		if (price?.source !== "omniroute_catalog") return { ...model, name };
+		const cost = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+		const fields = { ...price.fields };
+		for (const field of Object.keys(fields) as (keyof typeof fields)[]) {
+			if (fields[field] !== "unknown") fields[field] = "stale";
+		}
+		counts[price.state]--;
+		counts.stale++;
+		pricing.set(model.id, { state: "stale", source: price.source, cost, fields,
+			reasons: ["catalog_stale"], sourceUrls: [], rates: [] });
+		return { ...model, name, cost };
+	});
+	return { ...projection, models, pricing, counts };
 }
 
 
