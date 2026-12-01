@@ -2,6 +2,10 @@
 
 All notable changes to OMP OmniRoute Provider are recorded here.
 
+## Unreleased
+
+- Restore OmniRoute on OMP 19.4.1 using host dialogs for setup and administration while keeping credential entry masked.
+
 ## 1.0.5 — 2026-11-10
 
 - Retain the native qualification workspace unless a bounded process-group

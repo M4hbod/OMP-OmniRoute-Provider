@@ -63,7 +63,17 @@ Connect, choose a model, and get to work. Additional model information, pricing 
 
 Have **OMP installed**, **a working OmniRoute gateway**, and **the gateway's address and runtime API key** ready. The runtime key is the access key OMP will use for model requests. It is not automatically an administration credential.
 
-New to either tool? Start with [Oh My Pi](https://github.com/can1357/oh-my-pi) and [OmniRoute](https://github.com/cheaper-inference/OmniRoute), then return here to connect them. The declared OMP compatibility range for this plugin is `>=18.12.2 <19`; see [compatibility notes](#compatibility-and-release-notes) for the distinction between that range and tested releases.
+New to either tool? Start with [Oh My Pi](https://github.com/can1357/oh-my-pi) and [OmniRoute](https://github.com/cheaper-inference/OmniRoute), then return here to connect them.
+
+### OMP 19.4.1
+
+Install this fork for OMP 19.4.1. It keeps the same provider ID and saved credentials.
+
+```sh
+omp plugin install 'https://github.com/M4hbod/OMP-OmniRoute-Provider#main'
+```
+
+Restart OMP. Run `/omniroute` to check your existing connection, or `/omniroute setup` to connect a new gateway.
 
 ### 1. Install the plugin
 
@@ -247,11 +257,13 @@ The relevant question is whether your gateway exposes the model through a suppor
 | Item | Reference for this README |
 | --- | --- |
 | Tagged plugin installation | `v1.0.5` |
-| Declared OMP range | `>=18.12.2 <19` |
+| Declared OMP hosts | `>=18.12.2 <19`, plus `19.4.1` on this fork |
 | Distribution | GitHub release assets and tagged GitHub source |
 | Optional administration | Availability is defined by the current operation inventory |
 
 A declared version range is not the same as a completed test matrix. The supplied startup screenshot displays OMP **18.12.6**; the [generated compatibility reference](docs/reference/generated.md#version-and-compatibility) owns the current requested host matrix, now including the separately verified Linux x64 OMP **18.20.2** host. That bounded compatibility check is not final-release or eight-platform qualification. The gateway screenshot displays **3.8.51** and a customized label; it illustrates that user's setup rather than the latest OmniRoute release.
+
+The fork's OMP 19.4.1 check covers guided setup, masked key entry, model discovery, and Chat Completions against a local fixture on Linux x64; it is not release qualification.
 
 [Compatibility reference](docs/reference/generated.md#version-and-compatibility) · [Changelog](CHANGELOG.md) · [Upgrade or remove the plugin](docs/upgrading.md)
 

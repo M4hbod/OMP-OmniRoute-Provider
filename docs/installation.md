@@ -2,9 +2,10 @@
 
 ## Requirements
 
-- Oh My Pi in the declared `>=18.12.2 <19` range. See the
-  [generated compatibility reference](reference/generated.md) for pinned source
-  versions; release qualification requires fresh evidence for the latest stable host.
+- Oh My Pi in the declared `>=18.12.2 <19` range, or OMP `19.4.1` with
+  the [fork install](../README.md#omp-1941). See the
+  [generated compatibility reference](reference/generated.md) for the upstream
+  release test matrix and pinned source versions.
 - Bun `>=1.4.2` when installing from source or running package checks.
 - An OmniRoute-compatible HTTPS endpoint and a runtime API key. Remote HTTP is
   available only through an explicit choice and warning.
